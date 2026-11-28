@@ -14,7 +14,7 @@ VPC 이름은 `mormi-pilot-vpc`, 예제 VPC 대역은 `10.42.0.0/16`이다.
 | `mormi-pilot-db-subnet` | Private / 일반 | `10.42.3.0/24` | PostgreSQL 1대 |
 | `mormi-pilot-management-subnet` | Public / 일반 | `10.42.4.0/24` | 임시 Bastion |
 
-- 사용자는 `https://iamsam.kr`로 접속한다. 요청은 Application Load Balancer를 거쳐 Web/WAS VM의 Nginx로 들어가고, Nginx는 모두 Next.js로 보낸다. Next.js 서버가 `/api/be/*`는 같은 VM의 Spring Boot로, `/api/mormi/*`는 AI VM으로 전달한다. 브라우저는 BE와 AI에 직접 접속하지 않는다.
+- 사용자는 `https://iamsam.kr`로 접속한다. 요청은 Application Load Balancer를 거쳐 Web/WAS VM의 Nginx로 들어가고, Nginx는 모두 Next.js로 보낸다. Next.js 서버가 `/api/be/*`는 같은 VM의 Spring Boot로, `/api/mormi/*`는 AI VM으로 전달한다. 브라우저는 BE와 AI에 직접 접속하지 않는다. Web/WAS VM의 컨테이너 구성, Nginx 설정, Next.js 환경변수는 [`deploy/web`](deploy/web/README.md)에 정리한다.
 - Web/WAS는 VPC 내부에서 AI VM을 호출하고, PostgreSQL에 TCP 5432로 접속한다. AI도 현재 `MORMI_DATABASE_URL`을 사용하므로 배포할 설정의 DB 접속 경로를 ACG 설계에 반영한다.
 - Private App 서브넷의 인터넷 아웃바운드는 Public NAT Gateway로 라우팅한다. 예를 들어 AI의 외부 LLM API 호출이 이 경로를 사용한다. [NCP VPC 라우팅 설명](https://guide.ncloud-docs.com/docs/en/vpc-procedure-vpc)
 - 관리자가 SSH를 쓸 때만 Bastion과 그 공인 IP를 생성한다. Bastion은 관리자 공인 IP에서, 앱 VM은 Bastion에서 오는 SSH만 허용한다. 앱 VM 초기 설정은 Init Script로 반복할 수 있게 작성한다.
@@ -47,7 +47,7 @@ VM 역할별 ACG 세 개와 각 ACG의 규칙 리소스 하나씩을 만든다. 
 | Terraform 리소스 | 설계값 |
 | --- | --- |
 | `ncloud_login_key.pilot` | 파일럿 VM 공용 로그인 키 `mormi-pilot-key` |
-| `ncloud_init_script.bootstrap` | 두 앱 VM이 처음 생성될 때 실행할 [`scripts/bootstrap.sh`](envs/pilot/scripts/bootstrap.sh) |
+| `ncloud_init_script.app` | VM 역할별 Init Script. 공통 [`scripts/bootstrap.sh`](envs/pilot/scripts/bootstrap.sh)를 실행하고 [배포 에이전트](deploy/README.md)를 설치한다. Web VM에는 Nginx 설정도 둔다 |
 | `ncloud_network_interface.web` | Private App 서브넷의 NIC, Web ACG만 적용 |
 | `ncloud_server.web` | Private App 서브넷의 `mormi-pilot-web`, 위 NIC를 기본 인터페이스로 사용 |
 | `ncloud_network_interface.ai` | Private App 서브넷의 NIC, AI ACG만 적용 |
@@ -55,7 +55,7 @@ VM 역할별 ACG 세 개와 각 ACG의 규칙 리소스 하나씩을 만든다. 
 
 Ladder Worker의 CPU 사용이 BE 응답 지연에 영향을 주지 않도록 AWS 운영 구조처럼 Web/WAS와 AI를 다른 VM에 둔다. 두 VM 모두 공인 IP는 붙이지 않는다. 사용자 요청은 ALB로 들어오고, 외부로 나가는 통신은 NAT Gateway를 쓴다. 서버 이미지 번호와 사양 코드는 `server_image_number`, `web_server_spec_code`, `ai_server_spec_code` 변수로 받는다. 값은 NCP Provider의 `ncloud_server_image_numbers`, `ncloud_server_specs` 데이터 소스로 조회한다. [NCP Provider Server](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/server.md)
 
-Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다. 타임존을 `Asia/Seoul`로 바꾸고, Docker 로그 로테이션(`max-size=10m`, `max-file=5`)을 설정한 뒤 Docker 공식 apt 저장소에서 Docker Engine과 Compose 플러그인을 설치하고 `/opt/mormi/models`를 만든다. 앱 컨테이너 실행은 배포 파이프라인이 맡는다. 이미 만든 서버에는 다시 실행되지 않으므로 스크립트를 바꾸면 새 서버에서 확인한다. 진행 로그는 서버의 `/var/log/ncloud-init.log`에 남는다. [NCP Init Script](https://guide.ncloud-docs.com/docs/compute-server-init)
+Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다. 타임존을 `Asia/Seoul`로 바꾸고, Docker 로그 로테이션(`max-size=10m`, `max-file=5`)을 설정한 뒤 Docker 공식 apt 저장소에서 Docker Engine과 Compose 플러그인을 설치하고 `/opt/mormi/models`를 만든다. 앱 컨테이너는 Init Script가 아니라 배포 에이전트가 배포 요청을 받아 실행한다. Init Script는 서버를 만들 때만 실행되므로 앱 VM은 `init_script_no` 변경을 무시한다. 스크립트를 바꾸면 새 서버에서 확인한다. 진행 로그는 서버의 `/var/log/ncloud-init.log`에 남는다. [NCP Init Script](https://guide.ncloud-docs.com/docs/compute-server-init)
 
 `ncloud_login_key`가 만든 개인 키는 Terraform state의 `private_key`에 평문으로 남는다. state 파일을 저장소나 공유 위치에 올리지 않는다. [NCP Provider Login Key](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/login_key.md)
 
@@ -89,7 +89,8 @@ DB 비밀번호는 Terraform state에 평문으로 남는다. 앱에 전달하�
 | --- | --- | --- |
 | `ncloud_objectstorage_bucket.models` | Terraform | Ladder 모델 파일과 `model-manifest.json`을 두는 비공개 버킷 `mormi-pilot-models` |
 | `ncloud_objectstorage_bucket_acl.models` | Terraform | 버킷 ACL을 `private`로 고정 |
-| Container Registry(NCR) | 콘솔 수동 | AWS ECR을 대신해 BE·AI Docker 이미지를 저장 |
+| `ncloud_objectstorage_bucket.deploy` | Terraform | 배포 요청·결과와 서비스별 비밀값 파일을 두는 비공개 버킷 `mormi-pilot-deploy` |
+| Container Registry(NCR) | 콘솔 수동 | AWS ECR을 대신해 FE·BE·AI Docker 이미지를 저장 |
 
 AWS에서는 모델을 EC2 디스크 `/opt/mormi/models`에 직접 두었다. NCP에서는 원본을 버킷에 두고, 새 AI VM이 NAT Gateway를 거쳐 같은 경로로 내려받게 한다. VM이 버킷에 접근할 인증 방법은 배포 단계에서 정한다. 버킷 이름은 NCP 전체에서 유일해야 하므로 이미 쓰이고 있으면 `model_bucket_name`을 바꾼다. Object Storage와 NCR은 콘솔에서 Object Storage 이용 신청을 마친 뒤에 쓸 수 있다.
 
@@ -142,11 +143,11 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 36 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델 버킷과 ACL 두 개, ALB 관련 리소스 다섯 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델 버킷이 비공개인지 확인한다. `loadbalancer.tftest.hcl`은 공인 ALB가 LB 서브넷에서 TLS 1.2 이상으로 HTTPS를 받아 Web/WAS VM으로 보내고, 유휴 타임아웃이 60초보다 긴지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 39 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키 하나와 역할별 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델·배포 버킷과 ACL 네 개, ALB 관련 리소스 다섯 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 각 VM이 역할별 Init Script로 부팅해 배포 에이전트를 설치하고, Web VM만 Nginx 설정을 받으며, 공통 bootstrap이 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델·배포 버킷이 비공개인지 확인한다. `loadbalancer.tftest.hcl`은 공인 ALB가 LB 서브넷에서 TLS 1.2 이상으로 HTTPS를 받아 Web/WAS VM으로 보내고, 유휴 타임아웃이 60초보다 긴지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 36개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 39개다.
 
 ```sh
 terraform -chdir=envs/pilot init

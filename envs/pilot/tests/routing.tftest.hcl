@@ -1,13 +1,15 @@
 mock_provider "ncloud" {}
 
 variables {
-  server_image_number    = "12345678"
-  web_server_spec_code   = "c2-g3"
-  ai_server_spec_code    = "c2-g3"
-  db_image_product_code  = "SW.VPGSL.OS.LNX64.ROCKY.08.PGSQL.B050.G003"
-  db_product_code        = "SVR.VPGSL.DBSVR.AMD.HICPU.C002.M004.NET.SSD.B050.G003"
-  db_engine_version_code = "16.14"
-  ssl_certificate_no     = "72761"
+  server_image_number     = "12345678"
+  web_server_spec_code    = "c2-g3"
+  ai_server_spec_code     = "c2-g3"
+  db_image_product_code   = "SW.VPGSL.OS.LNX64.ROCKY.08.PGSQL.B050.G003"
+  db_product_code         = "SVR.VPGSL.DBSVR.AMD.HICPU.C002.M004.NET.SSD.B050.G003"
+  db_engine_version_code  = "16.14"
+  ssl_certificate_no      = "72761"
+  deploy_agent_access_key = "testaccesskey"
+  deploy_agent_secret_key = "testsecretkey"
 }
 
 run "routes_private_app_egress_through_public_nat" {

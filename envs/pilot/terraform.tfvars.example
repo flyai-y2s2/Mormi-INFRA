@@ -17,3 +17,7 @@ db_engine_version_code = "16.14"
 
 # Certificate Manager > Certificate No for iamsam.kr and www.iamsam.kr.
 ssl_certificate_no = "00000"
+
+# Dedicated Sub Account for the VM deploy agent: NCR pull and the deploy bucket only.
+deploy_agent_access_key = "REPLACE_ME"
+deploy_agent_secret_key = "REPLACE_ME"

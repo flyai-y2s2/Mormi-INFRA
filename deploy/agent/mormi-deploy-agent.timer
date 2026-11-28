@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the deploy bucket for new Mormi deploy requests
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

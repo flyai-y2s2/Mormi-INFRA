@@ -22,3 +22,8 @@ output "lb_ip_list" {
   description = "Public IPs of the ALB for the iamsam.kr A record."
   value       = ncloud_lb.web.ip_list
 }
+
+output "deploy_bucket_name" {
+  description = "Private bucket the deploy agent reads requests and env files from."
+  value       = ncloud_objectstorage_bucket.deploy.bucket_name
+}

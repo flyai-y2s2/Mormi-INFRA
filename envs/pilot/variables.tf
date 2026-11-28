@@ -184,3 +184,51 @@ variable "web_health_check_path" {
     error_message = "The health check path must start with /."
   }
 }
+
+variable "deploy_bucket_name" {
+  description = "Globally unique Object Storage bucket name for deploy requests, status, and service env files."
+  type        = string
+  default     = "mormi-pilot-deploy"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.deploy_bucket_name))
+    error_message = "Use 3-63 lowercase letters, numbers, and hyphens, starting and ending with a letter or number."
+  }
+}
+
+variable "container_registry" {
+  description = "NCR endpoint the deploy agent pulls images from."
+  type        = string
+  default     = "mormi-registry.kr.ncr.ntruss.com"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9.-]+$", var.container_registry))
+    error_message = "Enter the registry host name without a scheme or path."
+  }
+}
+
+variable "deploy_agent_access_key" {
+  description = "Access key of the Sub Account the VM deploy agent uses for NCR pull and the deploy bucket."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_]+$", var.deploy_agent_access_key))
+    error_message = "Enter the Sub Account access key."
+  }
+}
+
+variable "deploy_agent_secret_key" {
+  description = "Secret key paired with deploy_agent_access_key."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_]+$", var.deploy_agent_secret_key))
+    error_message = "Enter the Sub Account secret key."
+  }
+}
