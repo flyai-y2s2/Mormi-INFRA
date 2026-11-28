@@ -161,3 +161,26 @@ variable "model_bucket_name" {
     error_message = "Use 3-63 lowercase letters, numbers, and hyphens, starting and ending with a letter or number."
   }
 }
+
+variable "ssl_certificate_no" {
+  description = "Certificate Manager certificate number for iamsam.kr, shown as Certificate No."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.ssl_certificate_no))
+    error_message = "Enter the numeric Certificate No from Certificate Manager."
+  }
+}
+
+variable "web_health_check_path" {
+  description = "Path the ALB checks on the Web/WAS VM through Nginx and Next.js."
+  type        = string
+  default     = "/api/be/health"
+  nullable    = false
+
+  validation {
+    condition     = startswith(var.web_health_check_path, "/")
+    error_message = "The health check path must start with /."
+  }
+}

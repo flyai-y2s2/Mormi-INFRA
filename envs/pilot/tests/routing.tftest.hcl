@@ -7,6 +7,7 @@ variables {
   db_image_product_code  = "SW.VPGSL.OS.LNX64.ROCKY.08.PGSQL.B050.G003"
   db_product_code        = "SVR.VPGSL.DBSVR.AMD.HICPU.C002.M004.NET.SSD.B050.G003"
   db_engine_version_code = "16.14"
+  ssl_certificate_no     = "72761"
 }
 
 run "routes_private_app_egress_through_public_nat" {

@@ -1,6 +1,6 @@
 # 모르미 NCP 이관 검증 및 제한 파일럿
 
-`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM, Cloud DB for PostgreSQL, 모델 버킷을 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
+`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM, Cloud DB for PostgreSQL, 모델 버킷, Application Load Balancer를 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
 
 ## 목표 아키텍처
 
@@ -14,7 +14,7 @@ VPC 이름은 `mormi-pilot-vpc`, 예제 VPC 대역은 `10.42.0.0/16`이다.
 | `mormi-pilot-db-subnet` | Private / 일반 | `10.42.3.0/24` | PostgreSQL 1대 |
 | `mormi-pilot-management-subnet` | Public / 일반 | `10.42.4.0/24` | 임시 Bastion |
 
-- 사용자 HTTPS 요청은 Application Load Balancer를 거쳐 Web/WAS VM으로 들어온다. ALB 대상 포트와 헬스체크는 Nginx 설정에 맞춰 정한다.
+- 사용자는 `https://iamsam.kr`로 접속한다. 요청은 Application Load Balancer를 거쳐 Web/WAS VM의 Nginx로 들어가고, Nginx는 모두 Next.js로 보낸다. Next.js 서버가 `/api/be/*`는 같은 VM의 Spring Boot로, `/api/mormi/*`는 AI VM으로 전달한다. 브라우저는 BE와 AI에 직접 접속하지 않는다.
 - Web/WAS는 VPC 내부에서 AI VM을 호출하고, PostgreSQL에 TCP 5432로 접속한다. AI도 현재 `MORMI_DATABASE_URL`을 사용하므로 배포할 설정의 DB 접속 경로를 ACG 설계에 반영한다.
 - Private App 서브넷의 인터넷 아웃바운드는 Public NAT Gateway로 라우팅한다. 예를 들어 AI의 외부 LLM API 호출이 이 경로를 사용한다. [NCP VPC 라우팅 설명](https://guide.ncloud-docs.com/docs/en/vpc-procedure-vpc)
 - 관리자가 SSH를 쓸 때만 Bastion과 그 공인 IP를 생성한다. Bastion은 관리자 공인 IP에서, 앱 VM은 Bastion에서 오는 SSH만 허용한다. 앱 VM 초기 설정은 Init Script로 반복할 수 있게 작성한다.
@@ -104,6 +104,31 @@ NCP Provider 4.0.7에는 NCR 리소스가 없어 콘솔에서 만든다. NCR은 
 
 엔드포인트는 콘솔의 레지스트리 상세 화면에 표시된 값을 쓴다. 배포 파이프라인의 ECR 이미지 주소를 이 엔드포인트로 바꾼다. 이미지 push·pull 인증 방법은 배포 단계에서 정한다. [NCP Container Registry 시작](https://guide.ncloud-docs.com/docs/containerregistry-start)
 
+### Application Load Balancer와 HTTPS
+
+| Terraform 리소스 | 설계값 |
+| --- | --- |
+| `ncloud_lb.web` | LB 서브넷의 공인 ALB `mormi-pilot-alb`. 유휴 타임아웃 70초 |
+| `ncloud_lb_target_group.web` | Web/WAS VM의 Nginx `web_port`(기본 80)로 HTTP 전달. `GET /api/be/health`로 헬스체크 |
+| `ncloud_lb_target_group_attachment.web` | 대상 그룹에 Web/WAS VM 연결 |
+| `ncloud_lb_listener.https` | 443 HTTPS. `ssl_certificate_no` 인증서, TLS 1.2 이상, HTTP/2 |
+| `ncloud_lb_listener.http` | 80 HTTP. 같은 대상 그룹으로 전달 |
+
+헬스체크 경로는 Nginx, Next.js, Spring Boot를 모두 거친다. AI VM은 포함하지 않아 AI 장애가 사이트 전체의 대상 제외로 번지지 않는다. 프론트엔드 코드의 제한 시간은 브라우저 60초, Next.js BE 프록시 55초, BE 45초다. ALB 유휴 타임아웃은 이보다 긴 70초로 둔다.
+
+Provider 4.0.7에는 리스너 리다이렉트 규칙이 없다. 그래서 80번도 Web/WAS VM으로 보내고 Nginx가 HTTPS로 리다이렉트한다. Nginx는 ALB가 전달한 원래 프로토콜 헤더를 보고 판단하며, 헬스체크 경로는 리다이렉트하지 않아야 한다. ALB가 보내는 헤더 이름은 첫 적용 후 확인한다.
+
+인증서와 DNS는 콘솔에서 준비한다.
+
+| 단계 | 위치 | 값 |
+| --- | --- | --- |
+| 인증서 발급 | NCP Certificate Manager | Cloud Basic `mormi-pilot-web`, `iamsam.kr`과 `www.iamsam.kr`, DNS 검증, 자동 갱신 |
+| DNS 활성화 | 가비아 DNS 관리툴 | `TXT @ mormi-pilot`. 레코드가 없으면 가비아 네임서버가 조회를 거부한다 |
+| 도메인 검증 | 가비아 DNS 관리툴 | Certificate Manager가 준 CNAME 두 개. 자동 갱신에 쓰이므로 지우지 않는다 |
+| 서비스 연결 | 가비아 DNS 관리툴 | 적용 후 `lb_ip_list` 출력으로 `A @`를 만들고, `www`는 `iamsam.kr`로 연결 |
+
+인증서 번호는 `ssl_certificate_no`로 받는다. ALB의 공인 IP는 Provider로 지정할 수 없어 적용 후 `lb_ip_list` 출력으로 확인한다. [NCP Certificate Manager](https://www.ncloud.com/product/security/certificateManager), [NCP Provider Load Balancer](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/lb.md)
+
 Terraform state는 노트북의 `envs/pilot/terraform.tfstate`에 둔다. 혼자 관리하는 파일럿이라 원격 state를 쓰지 않는다. state에는 DB 비밀번호와 로그인 개인 키가 평문으로 들어가므로 Git이나 공유 위치에 올리지 않고 별도로 안전하게 백업한다. 여러 사람이 적용하게 되면 비공개 버킷으로 옮긴다.
 
 ## 네트워크 모의 계획
@@ -117,11 +142,11 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 31 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델 버킷과 ACL 두 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델 버킷이 비공개인지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 36 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델 버킷과 ACL 두 개, ALB 관련 리소스 다섯 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델 버킷이 비공개인지 확인한다. `loadbalancer.tftest.hcl`은 공인 ALB가 LB 서브넷에서 TLS 1.2 이상으로 HTTPS를 받아 Web/WAS VM으로 보내고, 유휴 타임아웃이 60초보다 긴지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 31개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 36개다.
 
 ```sh
 terraform -chdir=envs/pilot init

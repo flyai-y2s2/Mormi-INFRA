@@ -14,3 +14,6 @@ ai_server_spec_code  = "c2-g3"
 db_image_product_code  = "SW.VPGSL.OS.LNX64.ROCKY.08.PGSQL.B050.G003" # PostgreSQL 16, G3
 db_product_code        = "SVR.VPGSL.DBSVR.AMD.HICPU.C002.M004.NET.SSD.B050.G003" # 2 vCPU / 4 GB
 db_engine_version_code = "16.14"
+
+# Certificate Manager > Certificate No for iamsam.kr and www.iamsam.kr.
+ssl_certificate_no = "00000"

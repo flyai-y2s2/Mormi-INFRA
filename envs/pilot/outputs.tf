@@ -12,3 +12,13 @@ output "model_bucket_name" {
   description = "Private bucket that stores Ladder model files."
   value       = ncloud_objectstorage_bucket.models.bucket_name
 }
+
+output "lb_domain" {
+  description = "Domain NCP assigns to the ALB."
+  value       = ncloud_lb.web.domain
+}
+
+output "lb_ip_list" {
+  description = "Public IPs of the ALB for the iamsam.kr A record."
+  value       = ncloud_lb.web.ip_list
+}
