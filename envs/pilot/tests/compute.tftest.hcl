@@ -91,6 +91,44 @@ run "places_ai_vm_privately_behind_ai_acg" {
   }
 }
 
+run "boots_app_vms_with_shared_bootstrap" {
+  command = plan
+
+  override_resource {
+    target          = ncloud_init_script.bootstrap
+    override_during = plan
+    values          = { id = "601" }
+  }
+
+  assert {
+    condition = (
+      ncloud_init_script.bootstrap.os_type == "LNX" &&
+      startswith(ncloud_init_script.bootstrap.content, "#!/bin/bash\n") &&
+      ncloud_server.web.init_script_no == ncloud_init_script.bootstrap.id &&
+      ncloud_server.ai.init_script_no == ncloud_init_script.bootstrap.id
+    )
+    error_message = "Both app VMs must boot with the shared bash bootstrap script."
+  }
+
+  assert {
+    condition = alltrue([
+      for required in [
+        "timedatectl set-timezone Asia/Seoul",
+        "\"max-size\": \"10m\"",
+        "\"max-file\": \"5\"",
+        "docker-compose-plugin",
+        "install -d -m 0755 /opt/mormi/models",
+      ] : strcontains(ncloud_init_script.bootstrap.content, required)
+    ])
+    error_message = "The bootstrap script must set the timezone, rotate Docker logs, install Compose, and create the model directory."
+  }
+
+  assert {
+    condition     = !strcontains(ncloud_init_script.bootstrap.content, "docker compose up") && !strcontains(ncloud_init_script.bootstrap.content, "docker run")
+    error_message = "The bootstrap script must not start application containers."
+  }
+}
+
 run "rejects_non_numeric_image_number" {
   command = plan
 

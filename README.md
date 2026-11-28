@@ -47,12 +47,15 @@ VM 역할별 ACG 세 개와 각 ACG의 규칙 리소스 하나씩을 만든다. 
 | Terraform 리소스 | 설계값 |
 | --- | --- |
 | `ncloud_login_key.pilot` | 파일럿 VM 공용 로그인 키 `mormi-pilot-key` |
+| `ncloud_init_script.bootstrap` | 두 앱 VM이 처음 생성될 때 실행할 [`scripts/bootstrap.sh`](envs/pilot/scripts/bootstrap.sh) |
 | `ncloud_network_interface.web` | Private App 서브넷의 NIC, Web ACG만 적용 |
 | `ncloud_server.web` | Private App 서브넷의 `mormi-pilot-web`, 위 NIC를 기본 인터페이스로 사용 |
 | `ncloud_network_interface.ai` | Private App 서브넷의 NIC, AI ACG만 적용 |
 | `ncloud_server.ai` | Private App 서브넷의 `mormi-pilot-ai`, 위 NIC를 기본 인터페이스로 사용 |
 
 Ladder Worker의 CPU 사용이 BE 응답 지연에 영향을 주지 않도록 AWS 운영 구조처럼 Web/WAS와 AI를 다른 VM에 둔다. 두 VM 모두 공인 IP는 붙이지 않는다. 사용자 요청은 ALB로 들어오고, 외부로 나가는 통신은 NAT Gateway를 쓴다. 서버 이미지 번호와 사양 코드는 `server_image_number`, `web_server_spec_code`, `ai_server_spec_code` 변수로 받는다. 값은 NCP Provider의 `ncloud_server_image_numbers`, `ncloud_server_specs` 데이터 소스로 조회한다. [NCP Provider Server](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/server.md)
+
+Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다. 타임존을 `Asia/Seoul`로 바꾸고, Docker 로그 로테이션(`max-size=10m`, `max-file=5`)을 설정한 뒤 Docker 공식 apt 저장소에서 Docker Engine과 Compose 플러그인을 설치하고 `/opt/mormi/models`를 만든다. 앱 컨테이너 실행은 배포 파이프라인이 맡는다. 이미 만든 서버에는 다시 실행되지 않으므로 스크립트를 바꾸면 새 서버에서 확인한다. 진행 로그는 서버의 `/var/log/ncloud-init.log`에 남는다. [NCP Init Script](https://guide.ncloud-docs.com/docs/compute-server-init)
 
 `ncloud_login_key`가 만든 개인 키는 Terraform state의 `private_key`에 평문으로 남는다. state 파일을 저장소나 공유 위치에 올리지 않는다. [NCP Provider Login Key](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/login_key.md)
 
@@ -67,11 +70,11 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 21 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키 하나, Web/WAS와 AI의 NIC·서버 네 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 22 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 21개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 22개다.
 
 ```sh
 terraform -chdir=envs/pilot init
