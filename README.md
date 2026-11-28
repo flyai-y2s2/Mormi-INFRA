@@ -1,6 +1,6 @@
 # 모르미 NCP 이관 검증 및 제한 파일럿
 
-`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM을 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
+`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM, Cloud DB for PostgreSQL을 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
 
 ## 목표 아키텍처
 
@@ -40,7 +40,7 @@ VM 역할별 ACG 세 개와 각 ACG의 규칙 리소스 하나씩을 만든다. 
 | `mormi-pilot-ai-acg` | Web ACG → TCP `ai_port`(기본 8000), Bastion ACG → TCP 22 | 전체 허용 |
 | `mormi-pilot-bastion-acg` | `admin_cidrs` → TCP 22 | 전체 허용 |
 
-`admin_cidrs`의 기본값은 빈 목록이라 Bastion SSH가 닫혀 있다. 접속이 필요할 때만 현재 공인 IP를 `/32`로 넣고 적용하며, 작업이 끝나면 다시 비운다. ALB에는 ACG가 없고, Cloud DB for PostgreSQL은 ACG를 자동으로 만들므로 TCP 5432 규칙은 DB를 구성할 때 정의한다. [NCP Provider PostgreSQL](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/postgresql.md)
+`admin_cidrs`의 기본값은 빈 목록이라 Bastion SSH가 닫혀 있다. 접속이 필요할 때만 현재 공인 IP를 `/32`로 넣고 적용하며, 작업이 끝나면 다시 비운다. ALB에는 ACG가 없다. Cloud DB for PostgreSQL의 ACG는 아래 DB 절에서 다룬다. [NCP Provider PostgreSQL](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/postgresql.md)
 
 ### 앱 VM
 
@@ -59,6 +59,30 @@ Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다
 
 `ncloud_login_key`가 만든 개인 키는 Terraform state의 `private_key`에 평문으로 남는다. state 파일을 저장소나 공유 위치에 올리지 않는다. [NCP Provider Login Key](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/login_key.md)
 
+### Cloud DB for PostgreSQL
+
+| Terraform 리소스 | 설계값 |
+| --- | --- |
+| `ncloud_postgresql.pilot` | Private DB 서브넷의 PostgreSQL 16 단일 서버. HA 없음, 저장소 암호화 사용 |
+| `ncloud_postgresql_users.app` | BE용 `mormi_be`, AI용 `mormi_ai` 사용자. Private App 서브넷에서만 접속 |
+| `ncloud_postgresql_databases.app` | `mormi_be`, `mormi_ai` 데이터베이스. 각 서비스 사용자가 소유 |
+| `ncloud_access_control_group_rule.db` | Cloud DB가 자동으로 만든 ACG에 Web ACG와 AI ACG의 TCP 5432만 허용 |
+| `random_password.db` | 관리자, BE, AI 사용자 비밀번호 |
+
+BE와 AI는 지금처럼 같은 서버의 서로 다른 데이터베이스를 쓴다. 서비스별 사용자를 두어 한쪽 비밀번호가 노출되어도 다른 서비스의 데이터를 바로 쓰지 못하게 한다. 관리자 사용자 `mormi_admin`과 초기 데이터베이스 `mormi_admin`은 관리 작업에만 쓴다.
+
+접근은 두 단계로 막는다. ACG는 네트워크에서 Web/WAS와 AI VM만 5432에 닿게 하고, 각 DB 사용자의 `client_cidr`는 Private App 서브넷에서 온 로그인만 허용한다. Provider 기본값은 HA가 켜져 있어 서버가 두 대 생기므로 `ha = false`로 끈다. 저장소 암호화는 생성 후 바꿀 수 없다.
+
+백업은 매일 `db_backup_time`(기본 `03:00`)에 시작하고 `db_backup_retention_days`(기본 7일) 동안 보관한다. 이미지·사양·엔진 버전은 `db_image_product_code`, `db_product_code`, `db_engine_version_code`로 받고, `ncloud_postgresql_image_products`, `ncloud_postgresql_products` 데이터 소스로 조회한다. 앱 VM이 접속할 주소는 `db_private_domain` 출력으로 확인한다. [NCP Provider PostgreSQL](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/postgresql.md)
+
+첫 `apply` 전에 확인할 점이 있다.
+
+- 규칙 리소스는 자동 ACG의 기존 규칙을 모두 바꾼다. 처음 만든 뒤 콘솔에서 이 ACG의 규칙이 위 설계와 같은지 확인한다. [NCP Cloud DB for PostgreSQL 시작](https://guide.ncloud-docs.com/docs/clouddbforpostgresql-start)
+- `access_control_group_no_list`에 ACG가 하나가 아니면 `one()`에서 적용이 멈춘다. 이때는 목록을 확인하고 규칙을 붙일 ACG를 정한다.
+- `backup_time`이 어느 시간대 기준인지 콘솔에서 확인한다.
+
+DB 비밀번호는 Terraform state에 평문으로 남는다. 앱에 전달하는 방법은 배포 단계에서 정한다.
+
 ## 네트워크 모의 계획
 
 저장소 루트에서 실행한다. `init`은 Registry에서 Provider를 받아 로컬 작업 디렉터리를 초기화한다. `validate`는 코드 구조와 Provider 스키마를 검사한다. 마지막 명령은 NCP API를 모의 Provider로 대체하고 계획 결과를 보여준다. NCP 키 없이 실행할 수 있다.
@@ -70,11 +94,11 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 22 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 29 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 22개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 29개다.
 
 ```sh
 terraform -chdir=envs/pilot init

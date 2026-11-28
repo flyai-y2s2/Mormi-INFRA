@@ -92,3 +92,60 @@ variable "ai_server_spec_code" {
     error_message = "Enter the server spec code from the NCP spec list."
   }
 }
+
+variable "db_image_product_code" {
+  description = "Cloud DB for PostgreSQL image product code, for example the G3 Rocky image."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.db_image_product_code) != ""
+    error_message = "Enter the image product code from ncloud_postgresql_image_products."
+  }
+}
+
+variable "db_product_code" {
+  description = "Cloud DB for PostgreSQL server product code that sets vCPU and memory."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.db_product_code) != ""
+    error_message = "Enter the product code from ncloud_postgresql_products."
+  }
+}
+
+variable "db_engine_version_code" {
+  description = "PostgreSQL engine version code, for example 16.14."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^16\\.[0-9]+$", var.db_engine_version_code))
+    error_message = "Enter a PostgreSQL 16 engine version code such as 16.14."
+  }
+}
+
+variable "db_backup_retention_days" {
+  description = "Days to keep daily Cloud DB backups."
+  type        = number
+  default     = 7
+  nullable    = false
+
+  validation {
+    condition     = var.db_backup_retention_days >= 1 && var.db_backup_retention_days <= 30 && floor(var.db_backup_retention_days) == var.db_backup_retention_days
+    error_message = "Enter a whole number of days between 1 and 30."
+  }
+}
+
+variable "db_backup_time" {
+  description = "Daily Cloud DB backup start time in HH:MM."
+  type        = string
+  default     = "03:00"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.db_backup_time))
+    error_message = "Enter the backup time as HH:MM, for example 03:00."
+  }
+}
