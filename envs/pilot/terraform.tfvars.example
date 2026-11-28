@@ -1,3 +1,6 @@
 # Example only. Check for overlap with networks that may connect to this VPC.
 vpc_cidr = "10.42.0.0/16"
 zone     = "KR-1"
+
+# Add your current public IP only when you need bastion SSH, e.g. ["203.0.113.10/32"].
+admin_cidrs = []

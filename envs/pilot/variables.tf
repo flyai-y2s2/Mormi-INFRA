@@ -20,3 +20,42 @@ variable "zone" {
   type        = string
   nullable    = false
 }
+
+variable "web_port" {
+  description = "Nginx port on the Web/WAS VM that receives traffic from the ALB."
+  type        = number
+  default     = 80
+  nullable    = false
+
+  validation {
+    condition     = var.web_port >= 1 && var.web_port <= 65535 && floor(var.web_port) == var.web_port
+    error_message = "Enter a TCP port between 1 and 65535."
+  }
+}
+
+variable "ai_port" {
+  description = "FastAPI port on the AI VM that receives traffic from the Web/WAS VM."
+  type        = number
+  default     = 8000
+  nullable    = false
+
+  validation {
+    condition     = var.ai_port >= 1 && var.ai_port <= 65535 && floor(var.ai_port) == var.ai_port
+    error_message = "Enter a TCP port between 1 and 65535."
+  }
+}
+
+variable "admin_cidrs" {
+  description = "Public IPv4 CIDRs allowed to SSH into the bastion. Leave empty to block SSH."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for cidr in var.admin_cidrs :
+      can(cidrnetmask(cidr)) && cidrhost(cidr, 0) == split("/", cidr)[0]
+    ])
+    error_message = "Enter IPv4 CIDRs with host bits set to zero, for example 203.0.113.10/32."
+  }
+}
