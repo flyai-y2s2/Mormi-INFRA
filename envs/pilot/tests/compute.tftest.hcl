@@ -1,0 +1,59 @@
+mock_provider "ncloud" {}
+
+variables {
+  vpc_cidr             = "10.42.0.0/16"
+  zone                 = "KR-1"
+  server_image_number  = "12345678"
+  web_server_spec_code = "s2-g3"
+}
+
+run "places_web_vm_privately_behind_web_acg" {
+  command = plan
+
+  # Supply distinct provider-assigned IDs so plan can verify the references.
+  override_resource {
+    target          = ncloud_subnet.pilot["app"]
+    override_during = plan
+    values          = { id = "102" }
+  }
+
+  override_resource {
+    target          = ncloud_access_control_group.web
+    override_during = plan
+    values          = { id = "401" }
+  }
+
+  override_resource {
+    target          = ncloud_network_interface.web
+    override_during = plan
+    values          = { id = "501" }
+  }
+
+  assert {
+    condition = (
+      ncloud_network_interface.web.subnet_no == ncloud_subnet.pilot["app"].id &&
+      toset(ncloud_network_interface.web.access_control_groups) == toset([ncloud_access_control_group.web.id])
+    )
+    error_message = "The Web/WAS NIC must sit in the private app subnet with only the Web ACG."
+  }
+
+  assert {
+    condition = (
+      ncloud_server.web.subnet_no == ncloud_subnet.pilot["app"].id &&
+      ncloud_server.web.zone == var.zone &&
+      ncloud_server.web.login_key_name == ncloud_login_key.pilot.key_name &&
+      [for nic in ncloud_server.web.network_interface : [nic.network_interface_no, nic.order]] == [["501", 0]]
+    )
+    error_message = "The Web/WAS VM must boot in the app subnet with the Web/WAS NIC as its primary interface."
+  }
+}
+
+run "rejects_non_numeric_image_number" {
+  command = plan
+
+  variables {
+    server_image_number = "ubuntu-22.04"
+  }
+
+  expect_failures = [var.server_image_number]
+}

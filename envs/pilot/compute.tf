@@ -1,0 +1,23 @@
+resource "ncloud_login_key" "pilot" {
+  key_name = "mormi-pilot-key"
+}
+
+resource "ncloud_network_interface" "web" {
+  name                  = "mormi-pilot-web-nic"
+  subnet_no             = ncloud_subnet.pilot["app"].id
+  access_control_groups = [ncloud_access_control_group.web.id]
+}
+
+resource "ncloud_server" "web" {
+  name                = "mormi-pilot-web"
+  subnet_no           = ncloud_subnet.pilot["app"].id
+  zone                = var.zone
+  server_image_number = var.server_image_number
+  server_spec_code    = var.web_server_spec_code
+  login_key_name      = ncloud_login_key.pilot.key_name
+
+  network_interface {
+    network_interface_no = ncloud_network_interface.web.id
+    order                = 0
+  }
+}

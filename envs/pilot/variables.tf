@@ -59,3 +59,25 @@ variable "admin_cidrs" {
     error_message = "Enter IPv4 CIDRs with host bits set to zero, for example 203.0.113.10/32."
   }
 }
+
+variable "server_image_number" {
+  description = "NCP KVM server image number for the pilot VMs."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.server_image_number))
+    error_message = "Enter the numeric server image number from the NCP image list."
+  }
+}
+
+variable "web_server_spec_code" {
+  description = "NCP server spec code for the Web/WAS VM, for example s2-g3."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.web_server_spec_code) != ""
+    error_message = "Enter the server spec code from the NCP spec list."
+  }
+}

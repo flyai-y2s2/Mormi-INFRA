@@ -1,8 +1,10 @@
 mock_provider "ncloud" {}
 
 variables {
-  vpc_cidr = "10.42.0.0/16"
-  zone     = "KR-1"
+  vpc_cidr             = "10.42.0.0/16"
+  zone                 = "KR-1"
+  server_image_number  = "12345678"
+  web_server_spec_code = "s2-g3"
 }
 
 run "limits_vm_ingress_to_designed_paths" {
