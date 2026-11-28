@@ -95,6 +95,15 @@ AWS에서는 모델을 EC2 디스크 `/opt/mormi/models`에 직접 두었다. NC
 
 NCP Provider 4.0.7에는 NCR 리소스가 없어 콘솔에서 만든다. NCR은 이미지를 Object Storage 버킷에 저장한다. [NCP Container Registry 사용 준비](https://guide.ncloud-docs.com/docs/containerregistry-spec)
 
+| 항목 | 값 |
+| --- | --- |
+| 콘솔 경로 | Services → Containers → Container Registry → 레지스트리 생성 |
+| 레지스트리 이름 | `mormi-registry` |
+| 스토리지 타입 | Ncloud Storage(버킷 자동 생성, Terraform 관리 밖) |
+| Public endpoint | `mormi-registry.kr.ncr.ntruss.com` |
+
+엔드포인트는 콘솔의 레지스트리 상세 화면에 표시된 값을 쓴다. 배포 파이프라인의 ECR 이미지 주소를 이 엔드포인트로 바꾼다. 이미지 push·pull 인증 방법은 배포 단계에서 정한다. [NCP Container Registry 시작](https://guide.ncloud-docs.com/docs/containerregistry-start)
+
 Terraform state는 노트북의 `envs/pilot/terraform.tfstate`에 둔다. 혼자 관리하는 파일럿이라 원격 state를 쓰지 않는다. state에는 DB 비밀번호와 로그인 개인 키가 평문으로 들어가므로 Git이나 공유 위치에 올리지 않고 별도로 안전하게 백업한다. 여러 사람이 적용하게 되면 비공개 버킷으로 옮긴다.
 
 ## 네트워크 모의 계획
