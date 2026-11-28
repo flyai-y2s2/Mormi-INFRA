@@ -36,9 +36,10 @@ VM은 NAT Gateway로 나가는 연결만 쓴다. 들어오는 포트를 열지 �
 
 - `request_id`가 지난번과 다를 때만 한 번 실행한다. 실패해도 자동으로 다시 시도하지 않으므로, 다시 배포하려면 새 요청을 쓴다.
 - `image`는 `REGISTRY`로 시작해야 한다. 다른 저장소의 이미지는 거부한다.
+- `image`가 비어 있으면 그 서비스에서 마지막으로 성공한 이미지를 쓴다. AI 긴급 V2 차단처럼 빌드 없이 현재 버전에 동작을 요청할 때 쓴다. 성공한 적이 없으면 거부한다.
 - `action`과 `params`는 배포 스크립트에 `DEPLOY_ACTION`, `DEPLOY_PARAM_<KEY>` 환경변수로 전달한다. 영문, 숫자, 일부 기호만 허용한다.
 
-에이전트는 이미지 안의 `/deploy/ncp-deploy.sh`를 실행한다. 배포 절차는 앱 저장소가 이미지와 함께 관리한다. 스크립트가 받는 값은 `IMAGE_URI`, `REGISTRY`, `DEPLOY_ACTION`, `DEPLOY_REQUEST_ID`, `MORMI_ENV_FILE`, `DEPLOY_PARAM_*`이다. 제한 시간은 40분이다.
+에이전트는 이미지 안의 `/deploy/ncp-deploy.sh`를 실행한다. 배포 절차는 앱 저장소가 이미지와 함께 관리한다. 스크립트가 받는 값은 `IMAGE_URI`, `REGISTRY`, `DEPLOY_ACTION`, `DEPLOY_REQUEST_ID`, `MORMI_ENV_FILE`, `DEPLOY_PARAM_*`이다. 모델처럼 큰 파일을 받을 수 있도록 VM 키(`NCP_ACCESS_KEY`, `NCP_SECRET_KEY`)와 `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_REGION`도 환경변수로 받는다. 제한 시간은 40분이다.
 
 결과는 `deploy/<service>.status.json`에 `running`, `succeeded`, `failed`와 로그 마지막 40줄로 남는다. 전체 로그는 VM의 `/var/log/mormi-deploy/`에 있다.
 
@@ -60,6 +61,6 @@ Init Script는 VM을 만들 때 한 번만 실행된다. 에이전트를 고쳐�
 | 용도 | 권한 | 보관 |
 | --- | --- | --- |
 | CI | NCR push, 배포 버킷 `deploy/*` 쓰기·읽기 | 각 앱 저장소 GitHub Secrets |
-| VM 에이전트 | NCR pull, 배포 버킷 읽기, `deploy/*.status.json` 쓰기 | `terraform.tfvars`의 `deploy_agent_access_key`, `deploy_agent_secret_key` |
+| VM 에이전트 | NCR pull, 배포 버킷 읽기, `deploy/*.status.json` 쓰기, 모델 버킷 읽기 | `terraform.tfvars`의 `deploy_agent_access_key`, `deploy_agent_secret_key` |
 
 VM 키는 Init Script에 들어가므로 NCP 콘솔의 Init Script 화면과 Terraform state에서 보인다. 다른 권한이 없는 전용 Sub Account를 쓴다. 비밀값 파일은 콘솔에서 배포 버킷의 `secrets/`에 올린다.

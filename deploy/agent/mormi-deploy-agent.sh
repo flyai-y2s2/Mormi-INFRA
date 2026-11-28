@@ -4,6 +4,8 @@
 # For each service on this VM it reads deploy/<service>.json from the deploy bucket. A new
 # request_id makes it fetch secrets/<service>.env, pull the image from NCR, run the image's
 # /deploy/ncp-deploy.sh, and write deploy/<service>.status.json. Each request runs once.
+# A request without an image (for example an emergency action) uses the last image that
+# succeeded for that service.
 set -euo pipefail
 
 CONFIG_FILE="${MORMI_DEPLOY_CONFIG:-/etc/mormi-deploy/agent.env}"
@@ -78,6 +80,9 @@ process_service() {
   local applied=""
   applied="$(cat "${STATE_DIR}/${service}.applied" 2>/dev/null || true)"
   if [ -z "${request_id}" ] || [ "${request_id}" = "${applied}" ]; then rm -f "${request_file}"; return 0; fi
+  if [ -z "${image}" ]; then
+    image="$(cat "${STATE_DIR}/${service}.image" 2>/dev/null || true)"
+  fi
 
   local started log_file
   started="$(now)"
@@ -87,7 +92,11 @@ process_service() {
   # Only run images from our registry with safe identifiers and action names.
   local reject=""
   [[ "${request_id}" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || reject="invalid request_id"
-  [[ "${image}" == "${REGISTRY}/"* && "${image}" =~ ^[A-Za-z0-9./:_@-]+$ ]] || reject="image must come from ${REGISTRY}"
+  if [ -z "${image}" ]; then
+    reject="no image in the request and no earlier successful image"
+  elif [[ "${image}" != "${REGISTRY}/"* || ! "${image}" =~ ^[A-Za-z0-9./:_@-]+$ ]]; then
+    reject="image must come from ${REGISTRY}"
+  fi
   [[ "${action}" =~ ^[a-z0-9-]{1,40}$ ]] || reject="invalid action"
   local params=()
   if [ -z "${reject}" ]; then
@@ -109,6 +118,7 @@ process_service() {
     echo "rejected: ${reject}" >> "${log_file}"
   elif run_request "${service}" "${request_id}" "${image}" "${action}" "${log_file}" "${params[@]}"; then
     state=succeeded
+    printf '%s\n' "${image}" > "${STATE_DIR}/${service}.image"
   fi
 
   printf '%s\n' "${request_id}" > "${STATE_DIR}/${service}.applied.tmp"
@@ -152,6 +162,9 @@ run_request() {
     fi
 
     local rc=0
+    # Object Storage credentials let a deploy script fetch large assets such as model files.
+    # Export them instead of passing them as arguments so they stay out of the process list.
+    export NCP_ACCESS_KEY NCP_SECRET_KEY OBJECT_STORAGE_ENDPOINT OBJECT_STORAGE_REGION
     timeout "${DEPLOY_TIMEOUT}" env \
       IMAGE_URI="${image}" REGISTRY="${REGISTRY}" DEPLOY_ACTION="${action}" \
       DEPLOY_REQUEST_ID="${request_id}" MORMI_ENV_FILE="${env_dir}/mormi.env" "$@" \
