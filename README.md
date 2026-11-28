@@ -1,6 +1,6 @@
 # 모르미 NCP 이관 검증 및 제한 파일럿
 
-`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM, Cloud DB for PostgreSQL을 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
+`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로, VM용 ACG, Web/WAS VM과 AI VM, Cloud DB for PostgreSQL, 모델 버킷을 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
 
 ## 목표 아키텍처
 
@@ -83,6 +83,20 @@ BE와 AI는 지금처럼 같은 서버의 서로 다른 데이터베이스를 �
 
 DB 비밀번호는 Terraform state에 평문으로 남는다. 앱에 전달하는 방법은 배포 단계에서 정한다.
 
+### 모델 버킷과 Container Registry
+
+| 대상 | 관리 방법 | 설계값 |
+| --- | --- | --- |
+| `ncloud_objectstorage_bucket.models` | Terraform | Ladder 모델 파일과 `model-manifest.json`을 두는 비공개 버킷 `mormi-pilot-models` |
+| `ncloud_objectstorage_bucket_acl.models` | Terraform | 버킷 ACL을 `private`로 고정 |
+| Container Registry(NCR) | 콘솔 수동 | AWS ECR을 대신해 BE·AI Docker 이미지를 저장 |
+
+AWS에서는 모델을 EC2 디스크 `/opt/mormi/models`에 직접 두었다. NCP에서는 원본을 버킷에 두고, 새 AI VM이 NAT Gateway를 거쳐 같은 경로로 내려받게 한다. VM이 버킷에 접근할 인증 방법은 배포 단계에서 정한다. 버킷 이름은 NCP 전체에서 유일해야 하므로 이미 쓰이고 있으면 `model_bucket_name`을 바꾼다. Object Storage와 NCR은 콘솔에서 Object Storage 이용 신청을 마친 뒤에 쓸 수 있다.
+
+NCP Provider 4.0.7에는 NCR 리소스가 없어 콘솔에서 만든다. NCR은 이미지를 Object Storage 버킷에 저장한다. [NCP Container Registry 사용 준비](https://guide.ncloud-docs.com/docs/containerregistry-spec)
+
+Terraform state는 노트북의 `envs/pilot/terraform.tfstate`에 둔다. 혼자 관리하는 파일럿이라 원격 state를 쓰지 않는다. state에는 DB 비밀번호와 로그인 개인 키가 평문으로 들어가므로 Git이나 공유 위치에 올리지 않고 별도로 안전하게 백업한다. 여러 사람이 적용하게 되면 비공개 버킷으로 옮긴다.
+
 ## 네트워크 모의 계획
 
 저장소 루트에서 실행한다. `init`은 Registry에서 Provider를 받아 로컬 작업 디렉터리를 초기화한다. `validate`는 코드 구조와 Provider 스키마를 검사한다. 마지막 명령은 NCP API를 모의 Provider로 대체하고 계획 결과를 보여준다. NCP 키 없이 실행할 수 있다.
@@ -94,11 +108,11 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 29 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 31 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키와 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델 버킷과 ACL 두 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 두 VM이 공용 Init Script로 부팅하고 스크립트가 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델 버킷이 비공개인지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 29개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 31개다.
 
 ```sh
 terraform -chdir=envs/pilot init

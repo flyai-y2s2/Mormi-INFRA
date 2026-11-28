@@ -149,3 +149,15 @@ variable "db_backup_time" {
     error_message = "Enter the backup time as HH:MM, for example 03:00."
   }
 }
+
+variable "model_bucket_name" {
+  description = "Globally unique Object Storage bucket name for Ladder model files and their manifest."
+  type        = string
+  default     = "mormi-pilot-models"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.model_bucket_name))
+    error_message = "Use 3-63 lowercase letters, numbers, and hyphens, starting and ending with a letter or number."
+  }
+}
