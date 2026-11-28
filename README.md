@@ -1,6 +1,6 @@
 # 모르미 NCP 이관 검증 및 제한 파일럿
 
-`envs/pilot`에는 파일럿 VPC와 서브넷 다섯 개를 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
+`envs/pilot`에는 파일럿 VPC, 서브넷 다섯 개, Private App의 인터넷 경로를 정의한다. 아래 주소와 `KR-1`은 구축 후보이며 모의 계획에는 이 값을 사용한다. 실제 적용 전에 연결할 AWS VPC, 기존 NCP VPC, VPN의 주소 범위와 겹치지 않는지 확인하고 파일럿에 사용할 존을 확정한다. 현재 설정의 state backend는 로컬이며 운영 환경은 별도 state를 사용한다.
 
 ## 목표 아키텍처
 
@@ -19,7 +19,16 @@ VPC 이름은 `mormi-pilot-vpc`, 예제 VPC 대역은 `10.42.0.0/16`이다.
 - Private App 서브넷의 인터넷 아웃바운드는 Public NAT Gateway로 라우팅한다. 예를 들어 AI의 외부 LLM API 호출이 이 경로를 사용한다. [NCP VPC 라우팅 설명](https://guide.ncloud-docs.com/docs/en/vpc-procedure-vpc)
 - 관리자가 SSH를 쓸 때만 Bastion과 그 공인 IP를 생성한다. Bastion은 관리자 공인 IP에서, 앱 VM은 Bastion에서 오는 SSH만 허용한다. 앱 VM 초기 설정은 Init Script로 반복할 수 있게 작성한다.
 
-현재 단계의 리소스는 VPC와 서브넷이다. 다음 단계에서 NAT Gateway와 Private App 라우팅을 연결하고, 통신 경로별 ACG를 정한다. 이후 VM 두 대와 DB를 구성하고 Web/WAS VM을 ALB 대상으로 연결한다.
+### Private App 인터넷 경로
+
+| Terraform 리소스 | 설계값 |
+| --- | --- |
+| `ncloud_nat_gateway.pilot` | Public NAT 서브넷에 공인 NAT Gateway 1개 |
+| `ncloud_route_table.app` | 파일럿 VPC에 Private App 전용 사설 라우팅 테이블 1개 |
+| `ncloud_route.app_internet` | 해당 테이블의 기본 IPv4 경로 `0.0.0.0/0`을 NAT Gateway로 지정 |
+| `ncloud_route_table_association.app` | 이 라우팅 테이블을 Private App 서브넷에 연결 |
+
+사설 라우팅 테이블에 자동 생성되는 LOCAL 경로로 VPC 내부 통신을 유지한다. Private DB 서브넷은 이 새 테이블에 연결하지 않는다. 다음 단계에서 통신 경로별 ACG를 정의한 뒤 VM과 DB를 구성한다. [NCP Route Table](https://guide.ncloud-docs.com/docs/networking-vpc-vpcdetailedroutetable)
 
 ## 네트워크 모의 계획
 
@@ -29,14 +38,14 @@ VPC 이름은 `mormi-pilot-vpc`, 예제 VPC 대역은 `10.42.0.0/16`이다.
 terraform -chdir=envs/pilot init -backend=false
 terraform fmt -check -recursive
 terraform -chdir=envs/pilot validate
-terraform -chdir=envs/pilot test -filter=tests/vpc.tftest.hcl -verbose
+terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 6 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나와 서브넷 다섯 개다. `for_each`는 `network.tf`의 `local.subnets`에서 한 행마다 서브넷을 하나 만든다. 예를 들어 `app` 행의 번호 `2`는 `10.42.0.0/16`에서 `10.42.2.0/24`를 고른다. `(known after apply)`로 표시된 `vpc_no`는 VPC가 만들어져야 나오는 ID다. 두 번째 사례의 `pass`는 잘못된 VPC 주소가 예상대로 거절됐다는 뜻이다.
+정상 사례에서는 `Plan: 10 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 
-연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 6개다.
+연결 대상의 CIDR과 사용 가능한 존을 확인하고 `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 값을 채운다. 최소 권한 Sub Account의 자격 증명을 `NCLOUD_ACCESS_KEY`, `NCLOUD_SECRET_KEY` 환경변수로 설정한 터미널에서 아래를 실행한다. 빈 state 기준으로 예상하는 리소스는 10개다.
 
 ```sh
 terraform -chdir=envs/pilot init
