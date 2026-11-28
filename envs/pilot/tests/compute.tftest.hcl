@@ -4,7 +4,8 @@ variables {
   vpc_cidr             = "10.42.0.0/16"
   zone                 = "KR-1"
   server_image_number  = "12345678"
-  web_server_spec_code = "s2-g3"
+  web_server_spec_code = "c2-g3"
+  ai_server_spec_code  = "c2-g3"
 }
 
 run "places_web_vm_privately_behind_web_acg" {
@@ -45,6 +46,48 @@ run "places_web_vm_privately_behind_web_acg" {
       [for nic in ncloud_server.web.network_interface : [nic.network_interface_no, nic.order]] == [["501", 0]]
     )
     error_message = "The Web/WAS VM must boot in the app subnet with the Web/WAS NIC as its primary interface."
+  }
+}
+
+run "places_ai_vm_privately_behind_ai_acg" {
+  command = plan
+
+  # Supply distinct provider-assigned IDs so plan can verify the references.
+  override_resource {
+    target          = ncloud_subnet.pilot["app"]
+    override_during = plan
+    values          = { id = "102" }
+  }
+
+  override_resource {
+    target          = ncloud_access_control_group.ai
+    override_during = plan
+    values          = { id = "402" }
+  }
+
+  override_resource {
+    target          = ncloud_network_interface.ai
+    override_during = plan
+    values          = { id = "502" }
+  }
+
+  assert {
+    condition = (
+      ncloud_network_interface.ai.subnet_no == ncloud_subnet.pilot["app"].id &&
+      toset(ncloud_network_interface.ai.access_control_groups) == toset([ncloud_access_control_group.ai.id])
+    )
+    error_message = "The AI NIC must sit in the private app subnet with only the AI ACG."
+  }
+
+  assert {
+    condition = (
+      ncloud_server.ai.subnet_no == ncloud_subnet.pilot["app"].id &&
+      ncloud_server.ai.zone == var.zone &&
+      ncloud_server.ai.server_spec_code == var.ai_server_spec_code &&
+      ncloud_server.ai.login_key_name == ncloud_login_key.pilot.key_name &&
+      [for nic in ncloud_server.ai.network_interface : [nic.network_interface_no, nic.order]] == [["502", 0]]
+    )
+    error_message = "The AI VM must boot in the app subnet with the AI NIC as its primary interface."
   }
 }
 

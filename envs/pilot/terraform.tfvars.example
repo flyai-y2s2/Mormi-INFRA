@@ -7,4 +7,5 @@ admin_cidrs = []
 
 # Look up real values with the ncloud_server_image_numbers and ncloud_server_specs data sources.
 server_image_number  = "00000000"
-web_server_spec_code = "s2-g3"
+web_server_spec_code = "c2-g3"
+ai_server_spec_code  = "c2-g3"

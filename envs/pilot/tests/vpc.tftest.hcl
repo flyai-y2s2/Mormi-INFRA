@@ -3,7 +3,8 @@ mock_provider "ncloud" {}
 variables {
   zone                 = "KR-1"
   server_image_number  = "12345678"
-  web_server_spec_code = "s2-g3"
+  web_server_spec_code = "c2-g3"
+  ai_server_spec_code  = "c2-g3"
 }
 
 run "plans_pilot_network" {

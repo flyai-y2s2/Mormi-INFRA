@@ -81,3 +81,14 @@ variable "web_server_spec_code" {
     error_message = "Enter the server spec code from the NCP spec list."
   }
 }
+
+variable "ai_server_spec_code" {
+  description = "NCP server spec code for the AI VM, for example c2-g3."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.ai_server_spec_code) != ""
+    error_message = "Enter the server spec code from the NCP spec list."
+  }
+}

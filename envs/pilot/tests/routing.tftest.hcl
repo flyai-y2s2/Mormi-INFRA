@@ -2,7 +2,8 @@ mock_provider "ncloud" {}
 
 variables {
   server_image_number  = "12345678"
-  web_server_spec_code = "s2-g3"
+  web_server_spec_code = "c2-g3"
+  ai_server_spec_code  = "c2-g3"
 }
 
 run "routes_private_app_egress_through_public_nat" {
