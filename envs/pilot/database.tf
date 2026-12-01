@@ -36,8 +36,10 @@ resource "ncloud_postgresql" "pilot" {
   client_cidr   = ncloud_subnet.pilot["app"].subnet
   database_name = "mormi_admin"
 
-  ha                 = false
-  storage_encryption = true
+  ha = false
+
+  # Cloud DB for PostgreSQL does not offer storage encryption on Rocky 8.10 images.
+  storage_encryption = false
 
   backup                       = true
   backup_file_retention_period = var.db_backup_retention_days

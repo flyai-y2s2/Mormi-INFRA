@@ -63,7 +63,7 @@ Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다
 
 | Terraform 리소스 | 설계값 |
 | --- | --- |
-| `ncloud_postgresql.pilot` | Private DB 서브넷의 PostgreSQL 16 단일 서버. HA 없음, 저장소 암호화 사용 |
+| `ncloud_postgresql.pilot` | Private DB 서브넷의 PostgreSQL 16 단일 서버. HA 없음, Rocky 8.10 이미지의 저장 암호화 옵션 미지원 |
 | `ncloud_postgresql_users.app` | BE용 `mormi_be`, AI용 `mormi_ai` 사용자. Private App 서브넷에서만 접속 |
 | `ncloud_postgresql_databases.app` | `mormi_be`, `mormi_ai` 데이터베이스. 각 서비스 사용자가 소유 |
 | `ncloud_access_control_group_rule.db` | Cloud DB가 자동으로 만든 ACG에 Web ACG와 AI ACG의 TCP 5432만 허용 |
@@ -71,7 +71,7 @@ Init Script는 서버를 생성할 때 root 권한으로 한 번만 실행된다
 
 BE와 AI는 지금처럼 같은 서버의 서로 다른 데이터베이스를 쓴다. 서비스별 사용자를 두어 한쪽 비밀번호가 노출되어도 다른 서비스의 데이터를 바로 쓰지 못하게 한다. 관리자 사용자 `mormi_admin`과 초기 데이터베이스 `mormi_admin`은 관리 작업에만 쓴다.
 
-접근은 두 단계로 막는다. ACG는 네트워크에서 Web/WAS와 AI VM만 5432에 닿게 하고, 각 DB 사용자의 `client_cidr`는 Private App 서브넷에서 온 로그인만 허용한다. Provider 기본값은 HA가 켜져 있어 서버가 두 대 생기므로 `ha = false`로 끈다. 저장소 암호화는 생성 후 바꿀 수 없다.
+접근은 두 단계로 막는다. ACG는 네트워크에서 Web/WAS와 AI VM만 5432에 닿게 하고, 각 DB 사용자의 `client_cidr`는 Private App 서브넷에서 온 로그인만 허용한다. Provider 기본값은 HA가 켜져 있어 서버가 두 대 생기므로 `ha = false`로 끈다. Rocky 8.10 기반 Cloud DB for PostgreSQL은 저장 암호화 옵션을 지원하지 않아 테스트 파일럿에서는 `storage_encryption = false`로 설정한다. [NCP PostgreSQL 가이드](https://guide.ncloud-docs.com/docs/clouddbforpostgresql-postgresqlserver)
 
 백업은 매일 `db_backup_time`(기본 `03:00`)에 시작하고 `db_backup_retention_days`(기본 7일) 동안 보관한다. 이미지·사양·엔진 버전은 `db_image_product_code`, `db_product_code`, `db_engine_version_code`로 받고, `ncloud_postgresql_image_products`, `ncloud_postgresql_products` 데이터 소스로 조회한다. 앱 VM이 접속할 주소는 `db_private_domain` 출력으로 확인한다. [NCP Provider PostgreSQL](https://github.com/NaverCloudPlatform/terraform-provider-ncloud/blob/v4.0.7/docs/resources/postgresql.md)
 
@@ -143,7 +143,7 @@ terraform -chdir=envs/pilot validate
 terraform -chdir=envs/pilot test -verbose
 ```
 
-정상 사례에서는 `Plan: 39 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키 하나와 역할별 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델·배포 버킷과 ACL 네 개, ALB 관련 리소스 다섯 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 각 VM이 역할별 Init Script로 부팅해 배포 에이전트를 설치하고, Web VM만 Nginx 설정을 받으며, 공통 bootstrap이 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 단일 암호화 서버이고, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델·배포 버킷이 비공개인지 확인한다. `loadbalancer.tftest.hcl`은 공인 ALB가 LB 서브넷에서 TLS 1.2 이상으로 HTTPS를 받아 Web/WAS VM으로 보내고, 유휴 타임아웃이 60초보다 긴지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
+정상 사례에서는 `Plan: 39 to add, 0 to change, 0 to destroy.`가 나온다. VPC 하나, 서브넷 다섯 개, 위 라우팅 설계의 리소스 네 개, ACG 세 개와 규칙 리소스 세 개, 로그인 키 하나와 역할별 Init Script 두 개, Web/WAS와 AI의 NIC·서버 네 개, Cloud DB 관련 리소스 일곱 개, 모델·배포 버킷과 ACL 네 개, ALB 관련 리소스 다섯 개다. `vpc.tftest.hcl`은 서브넷 배치와 잘못된 VPC 주소 거절을 확인한다. `routing.tftest.hcl`은 NAT가 Public NAT에 배치되고, Private App에 연결한 테이블의 기본 경로가 해당 NAT를 가리키는지 확인한다. `security.tftest.hcl`은 VM ACG가 위 표의 인바운드만 허용하고, `admin_cidrs`가 비어 있으면 Bastion SSH를 막는지 확인한다. `compute.tftest.hcl`은 Web/WAS와 AI의 VM·NIC가 Private App 서브넷에 있고 각자의 ACG만 쓰는지, 각 VM이 역할별 Init Script로 부팅해 배포 에이전트를 설치하고, Web VM만 Nginx 설정을 받으며, 공통 bootstrap이 앱 컨테이너를 실행하지 않는지 확인한다. `database.tftest.hcl`은 PostgreSQL이 DB 서브넷의 Rocky 8.10 기반 단일 서버이고 저장 암호화가 꺼져 있으며, 서비스별 사용자·데이터베이스와 앱 VM ACG에서 오는 5432만 허용하는지 확인한다. `storage.tftest.hcl`은 모델·배포 버킷이 비공개인지 확인한다. `loadbalancer.tftest.hcl`은 공인 ALB가 LB 서브넷에서 TLS 1.2 이상으로 HTTPS를 받아 Web/WAS VM으로 보내고, 유휴 타임아웃이 60초보다 긴지 확인한다. 실제 외부 HTTPS 통신은 VM을 띄운 뒤 검증한다.
 
 ## 실제 NCP 계획
 

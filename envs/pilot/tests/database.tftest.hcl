@@ -29,9 +29,9 @@ run "places_single_postgresql_in_private_db_subnet" {
       ncloud_postgresql.pilot.subnet_no == ncloud_subnet.pilot["db"].id &&
       ncloud_postgresql.pilot.client_cidr == "10.42.2.0/24" &&
       ncloud_postgresql.pilot.ha == false &&
-      ncloud_postgresql.pilot.storage_encryption == true
+      ncloud_postgresql.pilot.storage_encryption == false
     )
-    error_message = "PostgreSQL must be a single encrypted server in the DB subnet that only accepts app subnet clients."
+    error_message = "The Rocky-based pilot must use a single DB server with storage encryption disabled and access limited to the app subnet."
   }
 
   assert {
