@@ -6,6 +6,10 @@ terraform {
       source  = "NaverCloudPlatform/ncloud"
       version = "4.0.7"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "3.9.1"
+    }
   }
 }
 
